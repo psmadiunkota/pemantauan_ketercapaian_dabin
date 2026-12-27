@@ -2039,5 +2039,173 @@
         // Start App
         window.addEventListener('DOMContentLoaded', initApp);
     </script>
+    <!-- ===== TAMBAHAN LOGIN & SERVER SI-SUPERVISI ===== -->
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbywdL4LRSNL--bO6F2Do7o3caoOqAiW5l4NKTAhVpfaY1zGX8KIjvM4G5xFoqlwre4A/exec';
+let sesi = JSON.parse(sessionStorage.getItem('sesi_supervisi') || 'null');
+let statusSekolah = {}, riwayatData = [];
+
+async function api(payload){
+  const r = await fetch(API_URL,{method:'POST',body:JSON.stringify(payload)});
+  return r.json();
+}
+function el(html){const d=document.createElement('div');d.innerHTML=html;return d.firstElementChild;}
+
+const overlay = el(`<div id="login-overlay" style="position:fixed;inset:0;background:#1e3a8a;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px">
+ <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:380px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+  <h2 style="font-size:20px;font-weight:700;margin:0 0 4px">SI-SUPERVISI</h2>
+  <p id="login-sub" style="color:#64748b;font-size:13px;margin:0 0 18px">Masuk dengan username NPSN sekolah</p>
+  <div id="login-form">
+    <input id="in-user" placeholder="Username (NPSN)" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:10px;box-sizing:border-box">
+    <input id="in-pass" type="password" placeholder="Password" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:14px;box-sizing:border-box">
+    <button id="btn-login" style="width:100%;padding:11px;background:#2563eb;color:#fff;border:0;border-radius:10px;font-weight:600;cursor:pointer">Masuk</button>
+  </div>
+  <div id="ganti-form" style="display:none">
+    <input id="in-pass-baru" type="password" placeholder="Password baru (min. 6 karakter)" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:10px;box-sizing:border-box">
+    <input id="in-pass-ulang" type="password" placeholder="Ulangi password baru" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin-bottom:14px;box-sizing:border-box">
+    <button id="btn-ganti" style="width:100%;padding:11px;background:#059669;color:#fff;border:0;border-radius:10px;font-weight:600;cursor:pointer">Simpan Password Baru</button>
+  </div>
+  <p id="login-msg" style="color:#dc2626;font-size:13px;margin:12px 0 0"></p>
+ </div></div>`);
+document.body.appendChild(overlay);
+const msg = t => document.getElementById('login-msg').textContent = t;
+
+document.getElementById('btn-login').onclick = async () => {
+  msg('Memeriksa...');
+  const r = await api({aksi:'login',
+    username:document.getElementById('in-user').value.trim(),
+    password:document.getElementById('in-pass').value});
+  if(!r.ok) return msg(r.pesan);
+  sesi = r; sessionStorage.setItem('sesi_supervisi',JSON.stringify(r));
+  if(r.wajibGanti){
+    document.getElementById('login-form').style.display='none';
+    document.getElementById('ganti-form').style.display='block';
+    document.getElementById('login-sub').textContent='Selamat datang, '+r.nama+'. Demi keamanan, ganti password awal Anda.';
+    msg('');
+  } else masukAplikasi();
+};
+document.getElementById('btn-ganti').onclick = async () => {
+  const a=document.getElementById('in-pass-baru').value,
+        b=document.getElementById('in-pass-ulang').value;
+  if(a!==b) return msg('Password ulangan tidak sama');
+  const r = await api({aksi:'gantiPassword',token:sesi.token,passwordBaru:a});
+  if(!r.ok) return msg(r.pesan);
+  sesi.wajibGanti=false; sessionStorage.setItem('sesi_supervisi',JSON.stringify(sesi));
+  masukAplikasi();
+};
+
+function sekolahKosong(npsn,nama){
+  return {id:'sch_'+npsn,name:nama,npsn:npsn,principal:'',date:'',note:'',assessments:{},spjBos:{}};
+}
+async function masukAplikasi(){
+  msg('Memuat data...');
+  const r = await api({aksi:'ambil',token:sesi.token});
+  if(!r.ok){ sessionStorage.removeItem('sesi_supervisi'); return msg(r.pesan); }
+  riwayatData = r.riwayat || [];
+  let indikator = null;
+  const schools = r.data.map(d=>{
+    statusSekolah[d.npsn] = d;
+    if(d.json){ try{ const p=JSON.parse(d.json);
+      if(p.indicators && p.indicators.length) indikator = p.indicators;
+      if(p.school) return p.school; }catch(e){} }
+    return sekolahKosong(d.npsn,d.nama);
+  });
+  if(indikator) appData.indicators = indikator;
+  appData.schools = schools;
+  syncAssessments(); saveData(); renderAll();
+  overlay.style.display='none';
+  buatBarAtas();
+  if(sesi.role==='sekolah'){
+    ['nav-indicators','nav-data'].forEach(id=>{
+      const n=document.getElementById(id); if(n) n.style.display='none';});
+    setInterval(()=>{ document.querySelectorAll('button').forEach(b=>{
+      if(/Tambah Sekolah|Hapus Sekolah/.test(b.textContent)) b.style.display='none';
+    });},600);
+    const st = statusSekolah[sesi.username] || {};
+    if(st.catatanVerifikasi) alert('Catatan dari pengawas: '+st.catatanVerifikasi);
+  }
+}
+function buatBarAtas(){
+  if(document.getElementById('bar-sesi')) return;
+  const st = sesi.role==='sekolah' ? (statusSekolah[sesi.username]||{}) : {};
+  const bar = el(`<div id="bar-sesi" style="position:sticky;top:0;z-index:900;background:#0f172a;color:#fff;
+    padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px">
+    <b>${sesi.nama}</b>
+    ${sesi.role==='sekolah' ? `<span id="badge-status" style="background:#334155;padding:2px 10px;border-radius:99px">${st.status||'Belum Mengisi'}</span>
+    <button onclick="simpanKeServer()" style="background:#059669;color:#fff;border:0;padding:6px 14px;border-radius:8px;font-weight:600;cursor:pointer">Simpan ke Pengawas</button>` :
+    `<button onclick="bukaRekap()" style="background:#2563eb;color:#fff;border:0;padding:6px 14px;border-radius:8px;font-weight:600;cursor:pointer">Rekap, Verifikasi & Riwayat</button>
+     <button onclick="terbitkanIndikator()" style="background:#7c3aed;color:#fff;border:0;padding:6px 14px;border-radius:8px;font-weight:600;cursor:pointer">Terbitkan Indikator ke Sekolah</button>`}
+    <span style="flex:1"></span>
+    <button onclick="keluar()" style="background:transparent;color:#fff;border:1px solid #475569;padding:6px 12px;border-radius:8px;cursor:pointer">Keluar</button>
+  </div>`);
+  document.body.prepend(bar);
+}
+function payloadSekolah(school){
+  return JSON.stringify({school:school,indicators:appData.indicators});
+}
+async function simpanKeServer(){
+  const school = appData.schools[0];
+  const r = await api({aksi:'simpan',token:sesi.token,json:payloadSekolah(school),
+    skor:calculateSchoolProgress(school),spj:calculateSpjProgress(school)});
+  if(r.ok){ document.getElementById('badge-status').textContent='Menunggu Verifikasi';
+    alert('Tersimpan. Menunggu verifikasi pengawas.'); }
+  else alert(r.pesan);
+}
+async function terbitkanIndikator(){
+  if(!confirm('Kirim daftar indikator saat ini ke semua sekolah?')) return;
+  for(const school of appData.schools){
+    const st = statusSekolah[school.npsn] || {};
+    await api({aksi:'verifikasi',token:sesi.token,npsn:school.npsn,
+      json:payloadSekolah(school),status:st.status||'Belum Mengisi',
+      catatan:st.catatanVerifikasi||'',
+      skor:calculateSchoolProgress(school),spj:calculateSpjProgress(school)});
+  }
+  alert('Indikator diterbitkan ke 17 sekolah.');
+}
+async function verifikasi(npsn,status){
+  const school = appData.schools.find(s=>String(s.npsn)===String(npsn));
+  const catatan = status==='Terverifikasi' ? '' :
+    (prompt('Catatan perbaikan untuk '+school.name+':') || '');
+  const r = await api({aksi:'verifikasi',token:sesi.token,npsn:npsn,
+    json:payloadSekolah(school),status:status,catatan:catatan,
+    skor:calculateSchoolProgress(school),spj:calculateSpjProgress(school)});
+  if(r.ok){ alert(school.name+': '+status); location.reload(); } else alert(r.pesan);
+}
+function bukaRekap(){
+  const lama=document.getElementById('panel-rekap'); if(lama) lama.remove();
+  const baris = appData.schools.map(s=>{
+    const st=statusSekolah[s.npsn]||{};
+    return `<tr style="border-bottom:1px solid #e2e8f0">
+      <td style="padding:8px">${s.name}</td>
+      <td style="padding:8px">${calculateSchoolProgress(s)}%</td>
+      <td style="padding:8px">${calculateSpjProgress(s)}%</td>
+      <td style="padding:8px"><b>${st.status||'Belum Mengisi'}</b></td>
+      <td style="padding:8px;white-space:nowrap">
+        <button onclick="verifikasi('${s.npsn}','Terverifikasi')" style="background:#059669;color:#fff;border:0;padding:5px 10px;border-radius:7px;cursor:pointer">Verifikasi</button>
+        <button onclick="verifikasi('${s.npsn}','Perlu Perbaikan')" style="background:#d97706;color:#fff;border:0;padding:5px 10px;border-radius:7px;cursor:pointer">Perlu Perbaikan</button>
+      </td></tr>`;}).join('');
+  const riw = riwayatData.slice().reverse().slice(0,100).map(x=>
+    `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${new Date(x.waktu).toLocaleString('id-ID')}</td>
+     <td style="padding:6px">${x.nama}</td><td style="padding:6px">${x.aktor}</td>
+     <td style="padding:6px">${x.aksi}</td><td style="padding:6px">${x.skor}%</td><td style="padding:6px">${x.spj}%</td></tr>`).join('');
+  const panel = el(`<div id="panel-rekap" style="position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9500;overflow:auto;padding:16px">
+   <div style="background:#fff;border-radius:16px;max-width:960px;margin:auto;padding:22px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 style="margin:0;font-size:17px">Rekap 17 Sekolah</h3>
+      <button onclick="document.getElementById('panel-rekap').remove()" style="border:0;background:#f1f5f9;padding:6px 12px;border-radius:8px;cursor:pointer">Tutup</button>
+    </div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px">
+      <tr style="background:#f8fafc;text-align:left"><th style="padding:8px">Sekolah</th><th style="padding:8px">Ketercapaian</th>
+      <th style="padding:8px">SPJ BOS</th><th style="padding:8px">Status</th><th style="padding:8px">Tindakan</th></tr>${baris}</table></div>
+    <h3 style="font-size:15px;margin:22px 0 6px">Riwayat Penyimpanan & Verifikasi</h3>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
+      <tr style="background:#f8fafc;text-align:left"><th style="padding:6px">Waktu</th><th style="padding:6px">Sekolah</th>
+      <th style="padding:6px">Oleh</th><th style="padding:6px">Aksi</th><th style="padding:6px">Skor</th><th style="padding:6px">SPJ</th></tr>${riw}</table></div>
+   </div></div>`);
+  document.body.appendChild(panel);
+}
+function keluar(){ sessionStorage.removeItem('sesi_supervisi'); location.reload(); }
+if(sesi && !sesi.wajibGanti) masukAplikasi();
+</script>
 </body>
 </html>
