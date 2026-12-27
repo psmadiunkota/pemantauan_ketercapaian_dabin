@@ -2174,6 +2174,20 @@ async function verifikasi(npsn,status){
     skor:calculateSchoolProgress(school),spj:calculateSpjProgress(school)});
   if(r.ok){ alert(school.name+': '+status); location.reload(); } else alert(r.pesan);
 }
+    async function verifikasiMassal(){
+  const daftar = appData.schools.filter(s =>
+    (statusSekolah[s.npsn]||{}).status === 'Menunggu Verifikasi');
+  if(!daftar.length) return alert('Tidak ada sekolah yang menunggu verifikasi.');
+  if(!confirm('Verifikasi '+daftar.length+' sekolah sekaligus?\n\n'+
+    daftar.map(s=>'- '+s.name).join('\n'))) return;
+  for(const school of daftar){
+    await api({aksi:'verifikasi',token:sesi.token,npsn:school.npsn,
+      json:payloadSekolah(school),status:'Terverifikasi',catatan:'',
+      skor:calculateSchoolProgress(school),spj:calculateSpjProgress(school)});
+  }
+  alert(daftar.length+' sekolah terverifikasi.');
+  location.reload();
+}
 function bukaRekap(){
   const lama=document.getElementById('panel-rekap'); if(lama) lama.remove();
   const baris = appData.schools.map(s=>{
