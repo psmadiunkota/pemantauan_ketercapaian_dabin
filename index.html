@@ -2113,7 +2113,11 @@ async function masukAplikasi(){
   if(indikator) appData.indicators = indikator;
   appData.schools = schools;
   syncAssessments(); saveData(); renderAll();
-  overlay.style.display='none';
+ overlay.style.display='none';
+setTimeout(()=>{ renderAll();
+  [barChartInstance,doughnutChartInstance,spjBarChartInstance]
+    .forEach(c=>{ if(c) c.resize(); });
+},350);
   buatBarAtas();
   if(sesi.role==='sekolah'){
     ['nav-indicators','nav-data'].forEach(id=>{
